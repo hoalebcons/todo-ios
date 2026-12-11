@@ -1,0 +1,110 @@
+name: Build unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "App.js"
+      - "app.json"
+      - "package.json"
+      - "package-lock.json"
+      - "assets/**"
+      - "index.js"
+      - ".github/workflows/ios-unsigned.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-unsigned-ipa:
+    name: Build unsigned iPhone app
+    runs-on: macos-26
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Generate the native iOS project
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Install CocoaPods dependencies
+        working-directory: ios
+        run: pod install
+
+      - name: Build app for iPhone without Apple signing
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Xcode version:"
+          xcodebuild -version
+
+          WORKSPACE_PATH="$(find "$GITHUB_WORKSPACE/ios" -maxdepth 1 -type d -name "*.xcworkspace" -print -quit)"
+          if [[ -z "$WORKSPACE_PATH" ]]; then
+            echo "No Xcode workspace was generated under ios/."
+            exit 1
+          fi
+
+          SCHEME="$(xcodebuild -list -json -workspace "$WORKSPACE_PATH" | ruby -rjson -e 'j = JSON.parse(STDIN.read); puts((j.dig("workspace", "schemes") || j.dig("project", "schemes") || []).first || "")')"
+          if [[ -z "$SCHEME" ]]; then
+            echo "Could not determine the Xcode scheme."
+            xcodebuild -list -workspace "$WORKSPACE_PATH"
+            exit 1
+          fi
+
+          echo "Workspace: $WORKSPACE_PATH"
+          echo "Scheme: $SCHEME"
+
+          DERIVED_DATA="$RUNNER_TEMP/MyTasksDerivedData"
+          xcodebuild \
+            -workspace "$WORKSPACE_PATH" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath "$DERIVED_DATA" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+          PRODUCTS_DIR="$DERIVED_DATA/Build/Products/Release-iphoneos"
+          APP_PATH="$(find "$PRODUCTS_DIR" -maxdepth 1 -type d -name "*.app" -print -quit)"
+          if [[ -z "$APP_PATH" ]]; then
+            echo "The iPhone .app bundle was not produced."
+            ls -la "$PRODUCTS_DIR" || true
+            exit 1
+          fi
+
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP_PATH/Info.plist")
+          echo "Built app: $APP_PATH"
+          echo "Bundle identifier: $BUNDLE_ID"
+
+          IPA_ROOT="$RUNNER_TEMP/MyTasksIpa"
+          mkdir -p "$IPA_ROOT/Payload"
+          ditto "$APP_PATH" "$IPA_ROOT/Payload/$(basename "$APP_PATH")"
+          (cd "$IPA_ROOT" && /usr/bin/zip -qry "$GITHUB_WORKSPACE/MyTasks-unsigned.ipa" Payload)
+
+          echo "Created unsigned IPA:"
+          ls -lh "$GITHUB_WORKSPACE/MyTasks-unsigned.ipa"
+          /usr/bin/unzip -l "$GITHUB_WORKSPACE/MyTasks-unsigned.ipa" | head -n 25
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: My-Tasks-unsigned-IPA
+          path: MyTasks-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
