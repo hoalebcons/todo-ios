@@ -57,15 +57,23 @@ jobs:
             exit 1
           fi
 
-          SCHEME="$(xcodebuild -list -json -workspace "$WORKSPACE_PATH" | ruby -rjson -e 'j = JSON.parse(STDIN.read); puts((j.dig("workspace", "schemes") || j.dig("project", "schemes") || []).first || "")')"
-          if [[ -z "$SCHEME" ]]; then
-            echo "Could not determine the Xcode scheme."
-            xcodebuild -list -workspace "$WORKSPACE_PATH"
+          # The workspace also contains CocoaPods schemes (for example AsyncStorage).
+          # The actual app scheme has the same name as the generated Xcode workspace.
+          SCHEME="$(basename "$WORKSPACE_PATH" .xcworkspace)"
+          SCHEME_LIST="$RUNNER_TEMP/xcode-workspace-schemes.json"
+          xcodebuild -list -json -workspace "$WORKSPACE_PATH" | tee "$SCHEME_LIST"
+
+          if ! ruby -rjson -e '
+            data = JSON.parse(File.read(ARGV[0]))
+            schemes = data.dig("workspace", "schemes") || []
+            abort("App scheme not found. Available schemes: #{schemes.join(", ")}") unless schemes.include?(ARGV[1])
+          ' "$SCHEME_LIST" "$SCHEME"; then
+            echo "Expected app scheme: $SCHEME"
             exit 1
           fi
 
           echo "Workspace: $WORKSPACE_PATH"
-          echo "Scheme: $SCHEME"
+          echo "App scheme: $SCHEME"
 
           DERIVED_DATA="$RUNNER_TEMP/MyTasksDerivedData"
           xcodebuild \
@@ -80,11 +88,24 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             build
 
-          PRODUCTS_DIR="$DERIVED_DATA/Build/Products/Release-iphoneos"
-          APP_PATH="$(find "$PRODUCTS_DIR" -maxdepth 1 -type d -name "*.app" -print -quit)"
+          # Locate the app by its configured bundle identifier instead of assuming
+          # that Xcode places the .app at a fixed directory depth.
+          APP_PATH=""
+          PRODUCTS_DIR="$DERIVED_DATA/Build/Products"
+          while IFS= read -r -d '' candidate; do
+            if [[ -f "$candidate/Info.plist" ]]; then
+              candidate_bundle_id="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$candidate/Info.plist" 2>/dev/null || true)"
+              if [[ "$candidate_bundle_id" == "com.harry.mytasks" ]]; then
+                APP_PATH="$candidate"
+                break
+              fi
+            fi
+          done < <(find "$PRODUCTS_DIR" -type d -name "*.app" -print0)
+
           if [[ -z "$APP_PATH" ]]; then
-            echo "The iPhone .app bundle was not produced."
-            ls -la "$PRODUCTS_DIR" || true
+            echo "The My Tasks app bundle was not produced."
+            echo "Available .app bundles:"
+            find "$PRODUCTS_DIR" -type d -name "*.app" -print || true
             exit 1
           fi
 
