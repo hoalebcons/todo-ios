@@ -75,7 +75,7 @@ jobs:
           echo "Workspace: $WORKSPACE_PATH"
           echo "App scheme: $SCHEME"
 
-          DERIVED_DATA="$RUNNER_TEMP/MyTasksDerivedData"
+          DERIVED_DATA="$RUNNER_TEMP/MyDayDerivedData"
           xcodebuild \
             -workspace "$WORKSPACE_PATH" \
             -scheme "$SCHEME" \
@@ -95,7 +95,7 @@ jobs:
           while IFS= read -r -d '' candidate; do
             if [[ -f "$candidate/Info.plist" ]]; then
               candidate_bundle_id="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$candidate/Info.plist" 2>/dev/null || true)"
-              if [[ "$candidate_bundle_id" == "com.harry.mytasks" ]]; then
+              if [[ "$candidate_bundle_id" == "com.harry.myday" ]]; then
                 APP_PATH="$candidate"
                 break
               fi
@@ -103,7 +103,7 @@ jobs:
           done < <(find "$PRODUCTS_DIR" -type d -name "*.app" -print0)
 
           if [[ -z "$APP_PATH" ]]; then
-            echo "The My Tasks app bundle was not produced."
+            echo "The My Day app bundle was not produced."
             echo "Available .app bundles:"
             find "$PRODUCTS_DIR" -type d -name "*.app" -print || true
             exit 1
@@ -113,19 +113,19 @@ jobs:
           echo "Built app: $APP_PATH"
           echo "Bundle identifier: $BUNDLE_ID"
 
-          IPA_ROOT="$RUNNER_TEMP/MyTasksIpa"
+          IPA_ROOT="$RUNNER_TEMP/MyDayIpa"
           mkdir -p "$IPA_ROOT/Payload"
           ditto "$APP_PATH" "$IPA_ROOT/Payload/$(basename "$APP_PATH")"
-          (cd "$IPA_ROOT" && /usr/bin/zip -qry "$GITHUB_WORKSPACE/MyTasks-unsigned.ipa" Payload)
+          (cd "$IPA_ROOT" && /usr/bin/zip -qry "$GITHUB_WORKSPACE/MyDay-unsigned.ipa" Payload)
 
           echo "Created unsigned IPA:"
-          ls -lh "$GITHUB_WORKSPACE/MyTasks-unsigned.ipa"
-          /usr/bin/unzip -l "$GITHUB_WORKSPACE/MyTasks-unsigned.ipa" | head -n 25
+          ls -lh "$GITHUB_WORKSPACE/MyDay-unsigned.ipa"
+          /usr/bin/unzip -l "$GITHUB_WORKSPACE/MyDay-unsigned.ipa" | head -n 25
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
-          name: My-Tasks-unsigned-IPA
-          path: MyTasks-unsigned.ipa
+          name: My-Day-unsigned-IPA
+          path: MyDay-unsigned.ipa
           if-no-files-found: error
           retention-days: 7
