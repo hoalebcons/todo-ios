@@ -66,7 +66,6 @@ export default function App() {
   const [completions,setCompletions] = useState({});
   const [cycle,setCycle] = useState(null);
   const [loading,setLoading] = useState(true);
-  const [selectedDate,setSelectedDate] = useState(dateKey(new Date()));
   const [entryDate,setEntryDate] = useState(dateKey(new Date()));
   const [input,setInput] = useState('');
   const [datePicker,setDatePicker] = useState(null);
@@ -103,35 +102,39 @@ export default function App() {
   })();},[]);
   useEffect(()=>{if(!loading) AsyncStorage.setItem(STORAGE_KEY,JSON.stringify({version:2,tasks,habits,completions,cycle})).catch(e=>console.log('Save error',e));},[tasks,habits,completions,cycle,loading]);
 
-  const scheduledHabits = useMemo(()=>habits.filter(h=>h.days.includes(weekdayIndex(fromKey(selectedDate)))),[habits,selectedDate]);
-  const dayTasks = useMemo(()=>tasks.filter(t=>t.date===selectedDate),[tasks,selectedDate]);
+  const todayKey=dateKey(new Date());
+  const todayInPeriod=!!cycle&&todayKey>=cycle.start&&todayKey<=cycle.end;
+  const scheduledHabits=useMemo(()=>todayInPeriod?habits.filter(h=>h.days.includes(weekdayIndex(fromKey(todayKey)))):[],[habits,todayInPeriod,todayKey]);
+  const dayTasks=useMemo(()=>tasks.filter(t=>t.date===todayKey),[tasks,todayKey]);
   const dailyItems = useMemo(()=>[
     ...dayTasks.map(t=>({id:t.id,title:t.title,kind:'task',source:t})),
     ...scheduledHabits.map(h=>({id:h.id,title:h.title,kind:'habit',source:h})),
   ],[dayTasks,scheduledHabits]);
-  const isDone = (item,key=selectedDate) => !!completions[key+':'+item.id];
+  const isDone = (item,key=todayKey) => !!completions[key+':'+item.id];
   const doneCount = dailyItems.filter(i=>isDone(i)).length;
   const totalCount = dailyItems.length;
   const dailyRate = totalCount ? doneCount/totalCount : 0;
-  const todayKey=dateKey(new Date());
   const cycleDays = cycle ? Math.max(1,Math.round((fromKey(cycle.end)-fromKey(cycle.start))/86400000)+1) : 0;
   const elapsedCount = cycle ? Math.max(0,Math.min(cycleDays,Math.floor((fromKey(todayKey)-fromKey(cycle.start))/86400000)+1)) : 0;
   const elapsedKeys = cycle ? Array.from({length:elapsedCount},(_,i)=>dateKey(addDays(fromKey(cycle.start),i))) : [];
   const dayStats = key => {
     const one=tasks.filter(t=>t.date===key);
-    const recurring=habits.filter(h=>h.days.includes(weekdayIndex(fromKey(key))));
+    const inPeriod=!!cycle&&key>=cycle.start&&key<=cycle.end;
+    const recurring=inPeriod?habits.filter(h=>h.days.includes(weekdayIndex(fromKey(key)))):[];
     const items=[...one,...recurring];
     const done=items.filter(i=>completions[key+':'+i.id]).length;
-    return {done,total:items.length,full:items.length>0&&done===items.length};
+    return {done,total:items.length,full:items.length>0&&done===items.length,inPeriod};
   };
   const fullDays=elapsedKeys.filter(k=>dayStats(k).full).length;
   const discipline=elapsedCount>0?fullDays/elapsedCount:0;
-  const toggleItem=(item,key=selectedDate)=>setCompletions(prev=>({...prev,[key+':'+item.id]:!prev[key+':'+item.id]}));
+  const streakAnchor=cycle&&todayKey>=cycle.start&&todayKey<=cycle.end?(dayStats(todayKey).full?fromKey(todayKey):addDays(fromKey(todayKey),-1)):null;
+  let streak=0;
+  if(streakAnchor&&dateKey(streakAnchor)>=cycle.start){for(let d=new Date(streakAnchor);dateKey(d)>=cycle.start;d=addDays(d,-1)){if(dayStats(dateKey(d)).full)streak++;else break;}}
+  const toggleItem=(item,key=todayKey)=>setCompletions(prev=>({...prev,[key+':'+item.id]:!prev[key+':'+item.id]}));
 
   const addTask=()=>{
     const title=input.trim(); if(!title)return;
     setTasks(prev=>[{id:uid(),title,date:entryDate},...prev]); setInput('');
-    setSelectedDate(entryDate);
   };
   const removeTask=id=>Alert.alert('Delete task?','This task will be removed.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>setTasks(p=>p.filter(t=>t.id!==id))}]);
   const saveHabit=()=>{
@@ -153,8 +156,6 @@ export default function App() {
       <ScrollView style={styles.flex} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <View style={styles.topHeader}><View><Text style={styles.eyebrow}>MY HABITAT</Text><Text style={styles.heading}>Today</Text><Text style={styles.subheading}>{dayLabel(todayKey)}</Text></View><View style={styles.logoMark}><Text style={styles.logoText}>H</Text></View></View>
 
-        <View style={styles.dateStrip}><View><Text style={styles.dateStripDate}>{dayLabel(selectedDate)}</Text></View><View style={styles.datePill}><Text style={styles.datePillText}>{doneCount}/{totalCount} done</Text></View></View>
-
         <View style={styles.card}>
           <View style={styles.cardTop}><View><Text style={styles.kicker}>DAILY PROGRESS</Text><Text style={styles.cardHeading}>{dailyRate===1&&totalCount>0?'All done':dailyRate>=.5?'Keep going':'One day or day One'}</Text></View><Text style={styles.bigPercent}>{Math.round(dailyRate*100)}%</Text></View>
           <View style={styles.progressTrack}><View style={[styles.progressFill,{width:(dailyRate*100)+'%'}]}/></View>
@@ -162,17 +163,21 @@ export default function App() {
           <View style={styles.taskList}>{dailyItems.length===0?<Text style={styles.emptyText}>No tasks yet.</Text>:dailyItems.map(item=><TaskRow key={item.kind+item.id} item={item} completed={isDone(item)} onToggle={()=>toggleItem(item)} tag={item.kind==='habit'?'HABIT':''} onDelete={item.kind==='task'?()=>removeTask(item.id):null}/>)}</View>
         </View>
 
-        <SectionTitle title="Target" right={<TouchableOpacity onPress={openCycle}><Text style={styles.link}>{cycle?'Edit':'＋ Set up'}</Text></TouchableOpacity>}/>
-        {!cycle?<View style={styles.emptyTarget}><View style={styles.targetIcon}><Text style={styles.targetIconText}>◎</Text></View><View style={styles.flex}><Text style={styles.emptyTargetTitle}>No target</Text></View><TouchableOpacity style={styles.smallBlueButton} onPress={openCycle}><Text style={styles.smallBlueText}>Create</Text></TouchableOpacity></View>:
+        <SectionTitle title="Target" />
         <View style={styles.card}>
-          <View style={styles.cycleTop}><View><Text style={styles.kicker}>CYCLE</Text><Text style={styles.cardHeading}>{dateLabel(cycle.start)} – {dateLabel(cycle.end)}</Text></View><View style={styles.cycleBadge}><Text style={styles.cycleBadgeText}>{cycleDays} DATE</Text></View></View>
-          <View style={styles.cycleStats}><View style={styles.statBox}><Text style={styles.statValue}>{elapsedCount}</Text><Text style={styles.statLabel}>Day</Text></View><View style={styles.statDivider}/><View style={styles.statBox}><Text style={styles.statValue}>{Math.round(discipline*100)}%</Text><Text style={styles.statLabel}>Perfect days</Text></View></View>
-          <View style={styles.progressTrack}><View style={[styles.progressFill,{width:(discipline*100)+'%'}]}/></View>
-          <Text style={styles.helper}>{fullDays}/{elapsedCount} full days</Text>
-        </View>}
-
-        <SectionTitle title="Habits" right={<TouchableOpacity onPress={()=>setHabitModal(true)}><Text style={styles.link}>＋ Add</Text></TouchableOpacity>}/>
-        <View style={styles.card}>
+          <View style={styles.subSectionHeader}>
+            <View><Text style={styles.kicker}>PERIOD</Text>{cycle?<Text style={styles.cardHeading}>{dateLabel(cycle.start)} – {dateLabel(cycle.end)}</Text>:<Text style={styles.emptyTargetTitle}>No period set</Text>}</View>
+            <TouchableOpacity onPress={openCycle}><Text style={styles.link}>{cycle?'Edit':'＋ Set up'}</Text></TouchableOpacity>
+          </View>
+          {cycle?<View style={styles.periodStats}>
+            <View style={styles.statBox}><Text style={styles.statValue}>{cycleDays}</Text><Text style={styles.statLabel}>Days</Text></View>
+            <View style={styles.statDivider}/>
+            <View style={styles.statBox}><Text style={styles.statValue}>{Math.round(discipline*100)}%</Text><Text style={styles.statLabel}>Perfect days</Text></View>
+            <View style={styles.statDivider}/>
+            <View style={styles.statBox}><Text style={styles.statValue}>{streak}</Text><Text style={styles.statLabel}>Streak</Text></View>
+          </View>:null}
+          <View style={styles.targetDivider}/>
+          <View style={styles.subSectionHeader}><Text style={styles.kicker}>HABIT</Text><TouchableOpacity onPress={()=>setHabitModal(true)}><Text style={styles.link}>＋ Add</Text></TouchableOpacity></View>
           {habits.length===0?<Text style={styles.emptyText}>No habits yet.</Text>:habits.map(h=><View key={h.id} style={styles.habitRow}><View style={styles.habitDot}/><View style={styles.flex}><Text style={styles.taskName}>{h.title}</Text><Text style={styles.taskTag}>{h.days.length===7?'DAILY':h.days.length===5?'WEEKDAY':h.days.length===2&&h.days.includes(5)&&h.days.includes(6)?'WEEKEND':h.days.map(d=>WEEKDAYS[d]).join(' · ')}</Text></View><TouchableOpacity onPress={()=>removeHabit(h.id)}><Text style={styles.removeText}>×</Text></TouchableOpacity></View>)}
         </View>
 
@@ -180,7 +185,12 @@ export default function App() {
         <View style={styles.card}>
           <View style={styles.monthNav}><TouchableOpacity style={styles.navButton} onPress={()=>setMonthCursor(new Date(monthCursor.getFullYear(),monthCursor.getMonth()-1,1,12))}><Text style={styles.navText}>‹</Text></TouchableOpacity><Text style={styles.monthTitle}>{MONTHS[monthCursor.getMonth()]} {monthCursor.getFullYear()}</Text><TouchableOpacity style={styles.navButton} onPress={()=>setMonthCursor(new Date(monthCursor.getFullYear(),monthCursor.getMonth()+1,1,12))}><Text style={styles.navText}>›</Text></TouchableOpacity></View>
           <View style={styles.calendarGrid}>{WEEKDAYS.map(w=><Text key={w} style={styles.weekday}>{w}</Text>)}
-            {monthCells.map((n,i)=>{if(!n)return <View key={'blank'+i} style={styles.monthCell}/>;const key=dateKey(new Date(monthCursor.getFullYear(),monthCursor.getMonth(),n,12));const s=dayStats(key);const today=key===todayKey;const selected=key===selectedDate;return <TouchableOpacity key={key} style={[styles.monthCell, today&&styles.todayCell, selected&&styles.selectedCell]} onPress={()=>{setSelectedDate(key);openDetails(key);}}><Text style={[styles.monthDay,selected&&styles.selectedDayText,today&&!selected&&styles.todayText]}>{n}</Text><Text style={styles.monthRatio}>{s.total?s.done+'/'+s.total:'·'}</Text></TouchableOpacity>;})}
+            {monthCells.map((n,i)=>{if(!n)return <View key={'blank'+i} style={styles.monthCell}/>;const key=dateKey(new Date(monthCursor.getFullYear(),monthCursor.getMonth(),n,12));const s=dayStats(key);const today=key===todayKey;const future=key>todayKey;const status=s.inPeriod?(future?'future':s.full?'complete':'incomplete'):null;const hasOutsideTask=!s.inPeriod&&tasks.some(t=>t.date===key);return <TouchableOpacity key={key} style={[styles.monthCell,today&&styles.todayCell]} onPress={()=>openDetails(key)}><Text style={[styles.monthDay,today&&styles.todayText]}>{n}</Text>{s.inPeriod?<View style={[styles.statusValue,status==='complete'?styles.statusComplete:status==='incomplete'?styles.statusIncomplete:styles.statusFuture]}><Text style={styles.statusValueText}>{s.done}/{s.total}</Text></View>:hasOutsideTask?<View style={styles.outsideTaskDot}/>:null}</TouchableOpacity>;})}
+          </View>
+          <View style={styles.legend}>
+            <View style={styles.legendItem}><View style={[styles.legendDot,{backgroundColor:COLORS.green}]}/><Text style={styles.legendText}>Complete</Text></View>
+            <View style={styles.legendItem}><View style={[styles.legendDot,{backgroundColor:COLORS.red}]}/><Text style={styles.legendText}>Incomplete</Text></View>
+            <View style={styles.legendItem}><View style={[styles.legendDot,{backgroundColor:'#AEB8C4'}]}/><Text style={styles.legendText}>Upcoming</Text></View>
           </View>
         </View>
         <View style={styles.bottomSpace}/>
@@ -208,7 +218,7 @@ export default function App() {
 
     <Modal visible={cycleModal} transparent animationType="slide" onRequestClose={()=>setCycleModal(false)}>
       <View style={styles.modalShade}><View style={styles.formModal}>
-        <View style={styles.modalHead}><Text style={styles.modalTitle}>Target setup</Text><TouchableOpacity onPress={()=>setCycleModal(false)}><Text style={styles.closeText}>Close</Text></TouchableOpacity></View>
+        <View style={styles.modalHead}><Text style={styles.modalTitle}>Period setup</Text><TouchableOpacity onPress={()=>setCycleModal(false)}><Text style={styles.closeText}>Close</Text></TouchableOpacity></View>
         <Text style={styles.fieldLabel}>START DATE</Text><TouchableOpacity style={styles.dateField} onPress={()=>setCycleDateField(cycleDateField==='start'?null:'start')}><Text style={styles.dateFieldText}>{dateLabel(cycleStart)}</Text><Text style={styles.link}>Choose</Text></TouchableOpacity>
         <Text style={styles.fieldLabel}>END DATE</Text><TouchableOpacity style={styles.dateField} onPress={()=>setCycleDateField(cycleDateField==='end'?null:'end')}><Text style={styles.dateFieldText}>{dateLabel(cycleEnd)}</Text><Text style={styles.link}>Choose</Text></TouchableOpacity>
         {cycleDateField?<View style={styles.inlinePicker}><View style={styles.monthNav}><TouchableOpacity style={styles.navButton} onPress={()=>setCyclePickerMonth(new Date(cyclePickerMonth.getFullYear(),cyclePickerMonth.getMonth()-1,1,12))}><Text style={styles.navText}>‹</Text></TouchableOpacity><Text style={styles.monthTitle}>{MONTHS[cyclePickerMonth.getMonth()]} {cyclePickerMonth.getFullYear()}</Text><TouchableOpacity style={styles.navButton} onPress={()=>setCyclePickerMonth(new Date(cyclePickerMonth.getFullYear(),cyclePickerMonth.getMonth()+1,1,12))}><Text style={styles.navText}>›</Text></TouchableOpacity></View><View style={styles.calendarGrid}>{WEEKDAYS.map(w=><Text key={w} style={styles.weekday}>{w}</Text>)}{Array.from({length:weekdayIndex(new Date(cyclePickerMonth.getFullYear(),cyclePickerMonth.getMonth(),1,12))},(_,i)=><View key={'pad'+i} style={styles.calendarCell}/>)}{Array.from({length:new Date(cyclePickerMonth.getFullYear(),cyclePickerMonth.getMonth()+1,0).getDate()},(_,i)=>{const n=i+1;const key=dateKey(new Date(cyclePickerMonth.getFullYear(),cyclePickerMonth.getMonth(),n,12));const chosen=key===(cycleDateField==='start'?cycleStart:cycleEnd);return <TouchableOpacity key={key} style={[styles.calendarCell,chosen&&styles.pickerSelected]} onPress={()=>{if(cycleDateField==='start')setCycleStart(key);else setCycleEnd(key);setCycleDateField(null);}}><Text style={[styles.calendarDay,chosen&&styles.pickerSelectedText]}>{n}</Text></TouchableOpacity>;})}</View></View>:null}
@@ -221,7 +231,7 @@ export default function App() {
     <Modal visible={!!detailDate} transparent animationType="fade" onRequestClose={()=>setDetailDate(null)}>
       <View style={styles.modalShade}><View style={styles.detailModal}>
         <View style={styles.modalHead}><View><Text style={styles.modalTitle}>{detailDate?dayLabel(detailDate):''}</Text><Text style={styles.helper}>{detailDate?(()=>{const s=dayStats(detailDate);return s.done+' / '+s.total+' done';})():''}</Text></View><TouchableOpacity onPress={()=>setDetailDate(null)}><Text style={styles.closeText}>Close</Text></TouchableOpacity></View>
-        {detailDate&&(()=>{const its=[...tasks.filter(t=>t.date===detailDate).map(t=>({...t,kind:'task'})),...habits.filter(h=>h.days.includes(weekdayIndex(fromKey(detailDate)))).map(h=>({...h,kind:'habit'}))];return its.length?its.map(item=><TaskRow key={item.kind+item.id} item={item} completed={!!completions[detailDate+':'+item.id]} onToggle={()=>toggleItem(item,detailDate)} tag={item.kind==='habit'?'HABIT':''}/>):<Text style={styles.emptyText}>No tasks this day.</Text>;})()}
+        {detailDate&&(()=>{const inPeriod=!!cycle&&detailDate>=cycle.start&&detailDate<=cycle.end;const its=[...tasks.filter(t=>t.date===detailDate).map(t=>({...t,kind:'task'})),...(inPeriod?habits.filter(h=>h.days.includes(weekdayIndex(fromKey(detailDate)))):[]).map(h=>({...h,kind:'habit'}))];return its.length?its.map(item=><TaskRow key={item.kind+item.id} item={item} completed={!!completions[detailDate+':'+item.id]} onToggle={()=>toggleItem(item,detailDate)} tag={item.kind==='habit'?'HABIT':''}/>):<Text style={styles.emptyText}>No tasks this day.</Text>;})()}
       </View></View>
     </Modal>
   </SafeAreaView>;
@@ -232,14 +242,13 @@ const styles=StyleSheet.create({
   topHeader:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:22},
   eyebrow:{fontSize:10,fontWeight:'900',letterSpacing:2,color:COLORS.blue,marginBottom:5},heading:{fontSize:28,fontWeight:'800',color:COLORS.navy,letterSpacing:-.7},subheading:{fontSize:12,color:COLORS.muted,marginTop:4},
   logoMark:{width:44,height:44,borderRadius:15,backgroundColor:'#DCEEFF',alignItems:'center',justifyContent:'center'},logoText:{fontSize:22,fontWeight:'900',color:COLORS.blue},
-  dateStrip:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:12},dateStripDate:{fontSize:13,fontWeight:'700',color:COLORS.text,marginTop:3},datePill:{backgroundColor:COLORS.pale,paddingHorizontal:12,paddingVertical:7,borderRadius:20},datePillText:{fontSize:11,fontWeight:'800',color:COLORS.blue},
   card:{backgroundColor:COLORS.white,borderRadius:20,padding:17,marginBottom:20,borderWidth:1,borderColor:COLORS.line},cardTop:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:15},kicker:{fontSize:9,fontWeight:'900',letterSpacing:1.3,color:COLORS.muted},cardHeading:{fontSize:17,fontWeight:'800',color:COLORS.navy,marginTop:5},bigPercent:{fontSize:29,fontWeight:'900',color:COLORS.blue},progressTrack:{height:8,backgroundColor:'#EAF0F6',borderRadius:20,overflow:'hidden'},progressFill:{height:'100%',backgroundColor:COLORS.blue,borderRadius:20},helper:{fontSize:11,color:COLORS.muted,marginTop:9,lineHeight:16},taskList:{marginTop:12},emptyText:{fontSize:12,color:COLORS.muted,lineHeight:19,paddingVertical:8},
   sectionHeader:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:11,marginTop:2},sectionTitle:{fontSize:18,fontWeight:'800',color:COLORS.navy},link:{fontSize:12,fontWeight:'800',color:COLORS.blue},
   taskRow:{flexDirection:'row',alignItems:'center',paddingVertical:11,borderBottomWidth:1,borderBottomColor:'#F0F3F7'},check:{width:22,height:22,borderRadius:7,borderWidth:1.5,borderColor:'#C6D2DF',alignItems:'center',justifyContent:'center',marginRight:11},checkDone:{backgroundColor:COLORS.green,borderColor:COLORS.green},checkMark:{fontSize:13,color:COLORS.white,fontWeight:'900'},taskWords:{flex:1},taskName:{fontSize:13,fontWeight:'700',color:COLORS.text},taskNameDone:{color:'#91A0AF',textDecorationLine:'line-through'},taskTag:{fontSize:8,fontWeight:'900',letterSpacing:.8,color:COLORS.cyan,marginTop:4},remove:{paddingHorizontal:8,paddingVertical:2},removeText:{fontSize:22,color:'#B8C3CE'},
   emptyTarget:{backgroundColor:COLORS.white,borderRadius:18,padding:15,flexDirection:'row',alignItems:'center',borderWidth:1,borderColor:COLORS.line,marginBottom:20},targetIcon:{width:38,height:38,borderRadius:13,backgroundColor:COLORS.pale,alignItems:'center',justifyContent:'center',marginRight:11},targetIconText:{fontSize:25,color:COLORS.blue},emptyTargetTitle:{fontSize:14,fontWeight:'800',color:COLORS.navy},smallBlueButton:{backgroundColor:COLORS.blue,paddingHorizontal:13,paddingVertical:8,borderRadius:10},smallBlueText:{fontSize:11,fontWeight:'800',color:COLORS.white},
-  cycleTop:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},cycleBadge:{backgroundColor:COLORS.pale,paddingHorizontal:10,paddingVertical:7,borderRadius:10},cycleBadgeText:{fontSize:9,fontWeight:'900',color:COLORS.blue},cycleStats:{flexDirection:'row',alignItems:'center',marginVertical:16},statBox:{flex:1},statValue:{fontSize:24,fontWeight:'900',color:COLORS.navy},statLabel:{fontSize:10,color:COLORS.muted,marginTop:3},statDivider:{width:1,height:35,backgroundColor:COLORS.line,marginHorizontal:14},
+  subSectionHeader:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:8},periodStats:{flexDirection:'row',alignItems:'center',marginTop:14,marginBottom:4},targetDivider:{height:1,backgroundColor:COLORS.line,marginVertical:16},statBox:{flex:1},statValue:{fontSize:23,fontWeight:'900',color:COLORS.navy},statLabel:{fontSize:9,color:COLORS.muted,marginTop:3},statDivider:{width:1,height:34,backgroundColor:COLORS.line,marginHorizontal:10},
   habitRow:{flexDirection:'row',alignItems:'center',paddingVertical:11,borderBottomWidth:1,borderBottomColor:'#F0F3F7'},habitDot:{width:8,height:8,borderRadius:4,backgroundColor:COLORS.cyan,marginRight:12},
-  inlinePicker:{backgroundColor:'#F7FAFD',borderRadius:14,padding:9,marginTop:10},monthNav:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:13},navButton:{width:32,height:32,borderRadius:10,backgroundColor:COLORS.pale,alignItems:'center',justifyContent:'center'},navText:{fontSize:24,color:COLORS.blue,lineHeight:27},monthTitle:{fontSize:14,fontWeight:'900',color:COLORS.navy},calendarGrid:{flexDirection:'row',flexWrap:'wrap'},weekday:{width:'14.2857%',textAlign:'center',fontSize:9,fontWeight:'900',color:COLORS.muted,paddingBottom:9},monthCell:{width:'14.2857%',height:53,alignItems:'center',justifyContent:'center',borderRadius:10,marginBottom:3},monthDay:{fontSize:12,fontWeight:'700',color:COLORS.text},monthRatio:{fontSize:9,color:COLORS.muted,marginTop:3},todayCell:{borderWidth:1.5,borderColor:COLORS.blue},selectedCell:{backgroundColor:COLORS.blue},selectedDayText:{color:COLORS.white},todayText:{color:COLORS.blue,fontWeight:'900'},bottomSpace:{height:12},
+  inlinePicker:{backgroundColor:'#F7FAFD',borderRadius:14,padding:9,marginTop:10},monthNav:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:13},navButton:{width:32,height:32,borderRadius:10,backgroundColor:COLORS.pale,alignItems:'center',justifyContent:'center'},navText:{fontSize:24,color:COLORS.blue,lineHeight:27},monthTitle:{fontSize:14,fontWeight:'900',color:COLORS.navy},calendarGrid:{flexDirection:'row',flexWrap:'wrap'},weekday:{width:'14.2857%',textAlign:'center',fontSize:9,fontWeight:'900',color:COLORS.muted,paddingBottom:9},monthCell:{width:'14.2857%',height:53,alignItems:'center',justifyContent:'center',borderRadius:10,marginBottom:3},monthDay:{fontSize:12,fontWeight:'700',color:COLORS.text},monthRatio:{fontSize:9,color:COLORS.muted,marginTop:3},todayCell:{borderWidth:1.5,borderColor:COLORS.blue},todayText:{color:COLORS.blue,fontWeight:'900'},statusValue:{minWidth:30,paddingHorizontal:3,paddingVertical:2,borderRadius:5,marginTop:3,alignItems:'center'},statusComplete:{backgroundColor:'#DDF5EB'},statusIncomplete:{backgroundColor:'#FCE4E6'},statusFuture:{backgroundColor:'#E9EDF2'},statusValueText:{fontSize:8,fontWeight:'800',color:COLORS.text},outsideTaskDot:{width:4,height:4,borderRadius:2,backgroundColor:COLORS.muted,marginTop:6},legend:{flexDirection:'row',justifyContent:'space-around',alignItems:'center',marginTop:12},legendItem:{flexDirection:'row',alignItems:'center'},legendDot:{width:8,height:8,borderRadius:4,marginRight:5},legendText:{fontSize:9,color:COLORS.muted},bottomSpace:{height:12},
   addBar:{flexDirection:'row',alignItems:'center',backgroundColor:COLORS.white,paddingHorizontal:13,paddingVertical:9,borderTopWidth:1,borderTopColor:COLORS.line},addDate:{width:48,height:44,borderRadius:12,backgroundColor:COLORS.pale,alignItems:'center',justifyContent:'center',marginRight:10},addDateDay:{fontSize:16,fontWeight:'900',color:COLORS.blue},addDateMonth:{fontSize:8,color:COLORS.muted},addInput:{flex:1,height:44,fontSize:13,color:COLORS.text},addButton:{width:42,height:42,borderRadius:13,backgroundColor:COLORS.blue,alignItems:'center',justifyContent:'center',marginLeft:8},addDisabled:{opacity:.4},addButtonText:{fontSize:25,color:COLORS.white,lineHeight:29},
   modalShade:{flex:1,backgroundColor:'rgba(13,31,51,.42)',justifyContent:'center',padding:20},formModal:{backgroundColor:COLORS.white,borderRadius:22,padding:20},dateModal:{backgroundColor:COLORS.white,borderRadius:22,padding:18},detailModal:{backgroundColor:COLORS.white,borderRadius:22,padding:19,maxHeight:'78%'},modalHead:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:18},modalTitle:{fontSize:18,fontWeight:'900',color:COLORS.navy},closeText:{fontSize:12,fontWeight:'800',color:COLORS.blue},fieldLabel:{fontSize:9,fontWeight:'900',letterSpacing:1,color:COLORS.muted,marginTop:10,marginBottom:8},formInput:{height:46,borderRadius:12,borderWidth:1,borderColor:COLORS.line,paddingHorizontal:13,fontSize:13,color:COLORS.text},quickDays:{flexDirection:'row',gap:7,marginBottom:12},quickChip:{paddingHorizontal:12,paddingVertical:9,borderRadius:10,backgroundColor:'#F0F4F8'},quickChipActive:{backgroundColor:COLORS.pale,borderWidth:1,borderColor:'#B9DDF7'},quickChipText:{fontSize:10,fontWeight:'800',color:COLORS.muted},quickChipTextActive:{color:COLORS.blue},weekdayRow:{flexDirection:'row',justifyContent:'space-between'},weekdayChip:{width:37,height:37,borderRadius:11,backgroundColor:'#F0F4F8',alignItems:'center',justifyContent:'center'},weekdayChipActive:{backgroundColor:COLORS.blue},weekdayChipText:{fontSize:10,fontWeight:'800',color:COLORS.muted},weekdayChipTextActive:{color:COLORS.white},primaryButton:{height:48,borderRadius:13,backgroundColor:COLORS.blue,alignItems:'center',justifyContent:'center',marginTop:18},primaryButtonText:{fontSize:13,fontWeight:'900',color:COLORS.white},dateField:{height:46,borderRadius:12,borderWidth:1,borderColor:COLORS.line,paddingHorizontal:13,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},dateFieldText:{fontSize:13,fontWeight:'700',color:COLORS.text},clearCycle:{alignItems:'center',padding:12},clearCycleText:{fontSize:12,fontWeight:'800',color:COLORS.red},
   calendarCell:{width:'14.2857%',height:42,alignItems:'center',justifyContent:'center',borderRadius:10},calendarDay:{fontSize:13,color:COLORS.text,fontWeight:'600'},pickerSelected:{backgroundColor:COLORS.blue},pickerSelectedText:{color:COLORS.white,fontWeight:'900'},todayButton:{marginTop:14,backgroundColor:COLORS.pale,borderRadius:11,padding:12,alignItems:'center'},todayButtonText:{fontSize:12,fontWeight:'800',color:COLORS.blue},
