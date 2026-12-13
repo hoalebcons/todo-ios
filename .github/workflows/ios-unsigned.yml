@@ -2,17 +2,18 @@ name: Build unsigned iOS IPA
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - "App.js"
-      - "app.json"
-      - "package.json"
-      - "package-lock.json"
-      - "assets/**"
-      - "index.js"
-      - ".github/workflows/ios-unsigned.yml"
+  
+  # push:
+  #   branches:
+  #     - main
+  #   paths:
+  #     - "App.js"
+  #     - "app.json"
+  #     - "package.json"
+  #     - "package-lock.json"
+  #     - "assets/**"
+  #     - "index.js"
+  #     - ".github/workflows/ios-unsigned.yml"
 
 permissions:
   contents: read
