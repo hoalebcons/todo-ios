@@ -48,6 +48,28 @@ function DatePickerModal({ visible, value, onClose, onSelect, title }) {
   </Modal>;
 }
 
+
+function GaugeChart({ value, label }) {
+  const pct = Math.max(0, Math.min(1, value || 0));
+  const ticks = Array.from({ length: 21 }, (_, i) => i);
+  return <View style={styles.gaugeWrap}>
+    <View style={styles.gaugeArc}>
+      {ticks.map(i => {
+        const a = Math.PI - Math.PI * i / 20;
+        const left = 130 + 105 * Math.cos(a) - 3;
+        const top = 119 - 105 * Math.sin(a) - 8;
+        const color = i < 10 ? '#E16B76' : i < 14 ? '#E5A33B' : i < 19 ? '#48A6D8' : '#20A477';
+        return <View key={i} style={[styles.gaugeTick,{left,top,backgroundColor:i/20<=pct?color:'#E8EEF5',transform:[{rotate:(90-i*9)+'deg'}]}]}/>;
+      })}
+      <View style={[styles.gaugeNeedle,{transform:[{rotate:(-90+pct*180)+'deg'}]}]}/>
+      <View style={styles.gaugeHub}/>
+      <Text style={styles.gaugeCenterValue}>{Math.round(pct*100)}%</Text>
+      <Text style={styles.gaugeCenterLabel}>{label}</Text>
+    </View>
+    <View style={styles.gaugeScale}><Text>0</Text><Text>50</Text><Text>100</Text></View>
+  </View>;
+}
+
 function SectionTitle({ title, right }) {
   return <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>{title}</Text>{right || null}</View>;
 }
@@ -113,7 +135,7 @@ export default function App() {
   const todayKey=dateKey(new Date());
   const inCycle = cycle && selectedDate>=cycle.start && selectedDate<=cycle.end;
   const cycleDays = cycle ? Math.max(1,Math.round((fromKey(cycle.end)-fromKey(cycle.start))/86400000)+1) : 0;
-  const elapsedKeys = cycle ? Array.from({length:Math.max(0,Math.min(cycleDays,Math.floor((fromKey(todayKey)-fromKey(cycle.start))/86400000)+1))},(_,i)=>dateKey(addDays(fromKey(cycle.start),i))) : [];
+  const elapsedKeys = cycle ? Array.from({length:elapsedCount},(_,i)=>dateKey(addDays(fromKey(cycle.start),i))) : [];
   const dayStats = key => {
     const one=tasks.filter(t=>t.date===key);
     const recurring=habits.filter(h=>h.days.includes(weekdayIndex(fromKey(key))));
@@ -122,7 +144,7 @@ export default function App() {
     return {done,total:items.length,full:items.length>0&&done===items.length};
   };
   const fullDays=elapsedKeys.filter(k=>dayStats(k).full).length;
-  const discipline=elapsedKeys.length?fullDays/elapsedKeys.length:0;
+  const discipline=elapsedCount>0?fullDays/elapsedCount:0;
   const disciplineLabel=discipline<.5?'Very Bad':discipline<.65?'Bad':discipline<.8?'Good':discipline>.9?'Very Good':'Good';
   const toggleItem=(item,key=selectedDate)=>setCompletions(prev=>({...prev,[key+':'+item.id]:!prev[key+':'+item.id]}));
 
@@ -166,7 +188,7 @@ export default function App() {
           <View style={styles.cycleTop}><View><Text style={styles.kicker}>CHU KỲ MỤC TIÊU</Text><Text style={styles.cardHeading}>{dateLabel(cycle.start)} – {dateLabel(cycle.end)}</Text></View><View style={styles.cycleBadge}><Text style={styles.cycleBadgeText}>{cycleDays} NGÀY</Text></View></View>
           <View style={styles.cycleStats}><View style={styles.statBox}><Text style={styles.statValue}>{Math.max(0,Math.min(cycleDays,Math.floor((fromKey(todayKey)-fromKey(cycle.start))/86400000)+1))}</Text><Text style={styles.statLabel}>Ngày trong chu kỳ</Text></View><View style={styles.statDivider}/><View style={styles.statBox}><Text style={styles.statValue}>{Math.round(discipline*100)}%</Text><Text style={styles.statLabel}>Ngày hoàn thành hết việc</Text></View></View>
           <View style={styles.progressTrack}><View style={[styles.progressFill,{width:(discipline*100)+'%'}]}/></View>
-          <Text style={styles.helper}>{fullDays}/{elapsedKeys.length} ngày đã hoàn thành toàn bộ Todo</Text>
+          <Text style={styles.helper}>{fullDays}/{elapsedCount} full days</Text>
         </View>}
 
         <SectionTitle title="Mức độ kỷ luật"/>
@@ -247,7 +269,7 @@ const styles=StyleSheet.create({
   taskRow:{flexDirection:'row',alignItems:'center',paddingVertical:11,borderBottomWidth:1,borderBottomColor:'#F0F3F7'},check:{width:22,height:22,borderRadius:7,borderWidth:1.5,borderColor:'#C6D2DF',alignItems:'center',justifyContent:'center',marginRight:11},checkDone:{backgroundColor:COLORS.green,borderColor:COLORS.green},checkMark:{fontSize:13,color:COLORS.white,fontWeight:'900'},taskWords:{flex:1},taskName:{fontSize:13,fontWeight:'700',color:COLORS.text},taskNameDone:{color:'#91A0AF',textDecorationLine:'line-through'},taskTag:{fontSize:8,fontWeight:'900',letterSpacing:.8,color:COLORS.cyan,marginTop:4},remove:{paddingHorizontal:8,paddingVertical:2},removeText:{fontSize:22,color:'#B8C3CE'},
   emptyTarget:{backgroundColor:COLORS.white,borderRadius:18,padding:15,flexDirection:'row',alignItems:'center',borderWidth:1,borderColor:COLORS.line,marginBottom:20},targetIcon:{width:38,height:38,borderRadius:13,backgroundColor:COLORS.pale,alignItems:'center',justifyContent:'center',marginRight:11},targetIconText:{fontSize:25,color:COLORS.blue},emptyTargetTitle:{fontSize:14,fontWeight:'800',color:COLORS.navy},smallBlueButton:{backgroundColor:COLORS.blue,paddingHorizontal:13,paddingVertical:8,borderRadius:10},smallBlueText:{fontSize:11,fontWeight:'800',color:COLORS.white},
   cycleTop:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},cycleBadge:{backgroundColor:COLORS.pale,paddingHorizontal:10,paddingVertical:7,borderRadius:10},cycleBadgeText:{fontSize:9,fontWeight:'900',color:COLORS.blue},cycleStats:{flexDirection:'row',alignItems:'center',marginVertical:16},statBox:{flex:1},statValue:{fontSize:24,fontWeight:'900',color:COLORS.navy},statLabel:{fontSize:10,color:COLORS.muted,marginTop:3},statDivider:{width:1,height:35,backgroundColor:COLORS.line,marginHorizontal:14},
-  gaugeHeader:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},gaugeLabel:{fontSize:18,fontWeight:'900',color:COLORS.navy,marginTop:5},gaugePercent:{fontSize:28,fontWeight:'900',color:COLORS.blue},gaugeTrack:{flexDirection:'row',height:13,borderRadius:10,overflow:'hidden',marginTop:18,marginBottom:8},gaugeSegment:{flex:1,marginRight:3,borderRadius:4},gaugeScale:{flexDirection:'row',justifyContent:'space-between'},gaugeScaleText:{fontSize:8,color:COLORS.muted},
+  gaugeWrap:{alignItems:'center',marginTop:4},gaugeArc:{width:260,height:145,position:'relative',alignItems:'center'},gaugeTick:{position:'absolute',width:6,height:17,borderRadius:4},gaugeNeedle:{position:'absolute',width:3,height:78,backgroundColor:COLORS.navy,bottom:22,left:128,borderRadius:3},gaugeHub:{position:'absolute',bottom:16,left:123,width:14,height:14,borderRadius:7,backgroundColor:COLORS.navy,borderWidth:3,borderColor:COLORS.white},gaugeCenterValue:{position:'absolute',top:82,fontSize:25,fontWeight:'900',color:COLORS.navy},gaugeCenterLabel:{position:'absolute',top:111,fontSize:9,fontWeight:'900',letterSpacing:.8,color:COLORS.muted},gaugeScale:{width:230,flexDirection:'row',justifyContent:'space-between',marginTop:-2,fontSize:9,color:COLORS.muted},\n  gaugeHeader:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},gaugeLabel:{fontSize:18,fontWeight:'900',color:COLORS.navy,marginTop:5},gaugePercent:{fontSize:28,fontWeight:'900',color:COLORS.blue},gaugeTrack:{flexDirection:'row',height:13,borderRadius:10,overflow:'hidden',marginTop:18,marginBottom:8},gaugeSegment:{flex:1,marginRight:3,borderRadius:4},gaugeScale:{flexDirection:'row',justifyContent:'space-between'},gaugeScaleText:{fontSize:8,color:COLORS.muted},
   habitRow:{flexDirection:'row',alignItems:'center',paddingVertical:11,borderBottomWidth:1,borderBottomColor:'#F0F3F7'},habitDot:{width:8,height:8,borderRadius:4,backgroundColor:COLORS.cyan,marginRight:12},
   monthNav:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:13},navButton:{width:32,height:32,borderRadius:10,backgroundColor:COLORS.pale,alignItems:'center',justifyContent:'center'},navText:{fontSize:24,color:COLORS.blue,lineHeight:27},monthTitle:{fontSize:14,fontWeight:'900',color:COLORS.navy},calendarGrid:{flexDirection:'row',flexWrap:'wrap'},weekday:{width:'14.2857%',textAlign:'center',fontSize:9,fontWeight:'900',color:COLORS.muted,paddingBottom:9},monthCell:{width:'14.2857%',height:53,alignItems:'center',justifyContent:'center',borderRadius:10,marginBottom:3},monthDay:{fontSize:12,fontWeight:'700',color:COLORS.text},monthRatio:{fontSize:9,color:COLORS.muted,marginTop:3},ratioGood:{color:COLORS.green,fontWeight:'900'},ratioBad:{color:COLORS.red,fontWeight:'800'},targetDay:{backgroundColor:'#EAF4FF',borderWidth:1,borderColor:'#D4E9FC'},todayCell:{borderWidth:1.5,borderColor:COLORS.blue},selectedCell:{backgroundColor:COLORS.blue},selectedDayText:{color:COLORS.white},todayText:{color:COLORS.blue,fontWeight:'900'},legend:{flexDirection:'row',alignItems:'center',marginTop:8},legendDot:{width:8,height:8,borderRadius:4,marginRight:5,marginLeft:8},legendText:{fontSize:9,color:COLORS.muted},bottomSpace:{height:12},
   addBar:{flexDirection:'row',alignItems:'center',backgroundColor:COLORS.white,paddingHorizontal:13,paddingVertical:9,borderTopWidth:1,borderTopColor:COLORS.line},addDate:{width:48,height:44,borderRadius:12,backgroundColor:COLORS.pale,alignItems:'center',justifyContent:'center',marginRight:10},addDateDay:{fontSize:16,fontWeight:'900',color:COLORS.blue},addDateMonth:{fontSize:8,color:COLORS.muted},addInput:{flex:1,height:44,fontSize:13,color:COLORS.text},addButton:{width:42,height:42,borderRadius:13,backgroundColor:COLORS.blue,alignItems:'center',justifyContent:'center',marginLeft:8},addDisabled:{opacity:.4},addButtonText:{fontSize:25,color:COLORS.white,lineHeight:29},
