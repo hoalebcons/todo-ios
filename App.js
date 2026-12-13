@@ -181,6 +181,21 @@ export default function App() {
           <View style={styles.taskList}>{dailyItems.length===0?<Text style={styles.emptyText}>No tasks yet.</Text>:dailyItems.map(item=><TaskRow key={item.kind+item.id} item={item} completed={isDone(item)} onToggle={()=>toggleItem(item)} tag={item.kind==='habit'?'HABIT':''} onDelete={item.kind==='task'?()=>removeTask(item.id):null}/>)}</View>
         </View>
 
+        <SectionTitle title="Upcoming task" right={<Text style={styles.helper}>{upcomingTasks.length} tasks</Text>}/>
+        <View style={styles.card}>
+          <View style={styles.rangeSwitch}>
+            {[{label:'All',value:'ALL'},{label:'Next 7D',value:'7D'},{label:'Next 30D',value:'30D'}].map(option=><TouchableOpacity key={option.value} style={[styles.rangeChip,upcomingRange===option.value&&styles.rangeChipActive]} onPress={()=>setUpcomingRange(option.value)}><Text style={[styles.rangeChipText,upcomingRange===option.value&&styles.rangeChipTextActive]}>{option.label}</Text></TouchableOpacity>)}
+          </View>
+          {upcomingTasks.length===0?<Text style={styles.emptyText}>No upcoming tasks in this period.</Text>:upcomingTasks.map((task,index)=>{
+            const previousDate=index>0?upcomingTasks[index-1].date:null;
+            const showDate=task.date!==previousDate;
+            return <View key={task.id}>
+              {showDate?<Text style={styles.upcomingDate}>{task.date===todayKey?'TODAY':dayLabel(task.date).toUpperCase()}</Text>:null}
+              <TaskRow item={task} completed={!!completions[task.date+':'+task.id]} onToggle={()=>toggleItem(task,task.date)} onDelete={()=>removeTask(task.id)}/>
+            </View>;
+          })}
+        </View>
+
         <SectionTitle title="Target" />
         <View style={styles.card}>
           <View style={styles.subSectionHeader}>
@@ -197,21 +212,6 @@ export default function App() {
           <View style={styles.targetDivider}/>
           <View style={styles.subSectionHeader}><Text style={styles.kicker}>HABIT</Text><TouchableOpacity onPress={()=>setHabitModal(true)}><Text style={styles.link}>＋ Add</Text></TouchableOpacity></View>
           {habits.length===0?<Text style={styles.emptyText}>No habits yet.</Text>:habits.map(h=><View key={h.id} style={styles.habitRow}><View style={styles.habitDot}/><View style={styles.flex}><Text style={styles.taskName}>{h.title}</Text><Text style={styles.taskTag}>{h.days.length===7?'DAILY':h.days.length===5?'WEEKDAY':h.days.length===2&&h.days.includes(5)&&h.days.includes(6)?'WEEKEND':h.days.map(d=>WEEKDAYS[d]).join(' · ')}</Text></View><TouchableOpacity onPress={()=>removeHabit(h.id)}><Text style={styles.removeText}>×</Text></TouchableOpacity></View>)}
-        </View>
-
-        <SectionTitle title="Upcoming task" right={<Text style={styles.helper}>{upcomingTasks.length} tasks</Text>}/>
-        <View style={styles.card}>
-          <View style={styles.rangeSwitch}>
-            {[{label:'All',value:'ALL'},{label:'Next 7D',value:'7D'},{label:'Next 30D',value:'30D'}].map(option=><TouchableOpacity key={option.value} style={[styles.rangeChip,upcomingRange===option.value&&styles.rangeChipActive]} onPress={()=>setUpcomingRange(option.value)}><Text style={[styles.rangeChipText,upcomingRange===option.value&&styles.rangeChipTextActive]}>{option.label}</Text></TouchableOpacity>)}
-          </View>
-          {upcomingTasks.length===0?<Text style={styles.emptyText}>No upcoming tasks in this period.</Text>:upcomingTasks.map((task,index)=>{
-            const previousDate=index>0?upcomingTasks[index-1].date:null;
-            const showDate=task.date!==previousDate;
-            return <View key={task.id}>
-              {showDate?<Text style={styles.upcomingDate}>{task.date===todayKey?'TODAY':dayLabel(task.date).toUpperCase()}</Text>:null}
-              <TaskRow item={task} completed={!!completions[task.date+':'+task.id]} onToggle={()=>toggleItem(task,task.date)} onDelete={()=>removeTask(task.id)}/>
-            </View>;
-          })}
         </View>
 
         <SectionTitle title="Monthly" right={<Text style={styles.helper}></Text>}/>
