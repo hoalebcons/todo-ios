@@ -123,7 +123,7 @@ export default function App() {
   };
   const fullDays=elapsedKeys.filter(k=>dayStats(k).full).length;
   const discipline=elapsedKeys.length?fullDays/elapsedKeys.length:0;
-  const disciplineLabel=discipline<.5?'Very Bad':discipline<.65?'Bad':discipline<.8?'Good':discipline<=.9?'Very Good':'Excellent';
+  const disciplineLabel=discipline<.5?'Very Bad':discipline<.65?'Bad':discipline<.8?'Good':discipline>.9?'Very Good':'Good';
   const toggleItem=(item,key=selectedDate)=>setCompletions(prev=>({...prev,[key+':'+item.id]:!prev[key+':'+item.id]}));
 
   const addTask=()=>{
@@ -172,7 +172,7 @@ export default function App() {
         <SectionTitle title="Mức độ kỷ luật"/>
         <View style={styles.card}>
           <View style={styles.gaugeHeader}><View><Text style={styles.kicker}>DISCIPLINE SCORE</Text><Text style={styles.gaugeLabel}>{cycle?disciplineLabel:'Chưa có dữ liệu'}</Text></View><Text style={styles.gaugePercent}>{cycle?Math.round(discipline*100)+'%':'—'}</Text></View>
-          <View style={styles.gaugeTrack}>{[0,1,2,3,4].map(i=><View key={i} style={[styles.gaugeSegment,{backgroundColor:!cycle?'#E9EFF5':discipline>=[0,.5,.65,.8,.9][i]?(i===0?'#E16B76':i===1?'#E5A33B':i===2?'#76B7D8':i===3?'#3D91D0':'#20A477'):'#E9EFF5'}]}/>)}</View>
+          <View style={styles.gaugeTrack}>{[0,1,2,3].map(i=><View key={i} style={[styles.gaugeSegment,{backgroundColor:!cycle?'#E9EFF5':discipline>=[0,.5,.65,.9][i]?(i===0?'#E16B76':i===1?'#E5A33B':i===2?'#76B7D8':'#20A477'):'#E9EFF5'}]}/>)}</View>
           <View style={styles.gaugeScale}><Text>Very Bad</Text><Text>Bad</Text><Text>Good</Text><Text>Very Good</Text></View>
           <Text style={styles.helper}>Điểm kỷ luật = số ngày hoàn thành toàn bộ Todo / số ngày đã qua trong chu kỳ. Very Bad dưới 50%, Very Good trên 90%.</Text>
         </View>
