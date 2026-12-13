@@ -1,14 +1,14 @@
 {
   "expo": {
-    "name": "My Tasks",
-    "slug": "my-tasks",
+    "name": "My Habitat",
+    "slug": "my-habitat",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.harry.mytasks"
+      "bundleIdentifier": "com.harry.myhabitat"
     },
     "android": {
       "adaptiveIcon": {
